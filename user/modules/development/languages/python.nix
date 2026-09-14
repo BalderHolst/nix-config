@@ -123,6 +123,7 @@ in
                   pandas
                   requests
                   numpy
+                  scipy
                   matplotlib
                   bpython
                   tqdm

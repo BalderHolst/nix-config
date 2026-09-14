@@ -185,10 +185,10 @@ binds {
         # 2. Get the name of the currently focused workspace from niri
         CURRENT_WORKSPACE=$(niri msg -j workspaces | jq -r '.[] | select(.is_focused == true) | .name')
 
-        # 3. If already on the "browser" workspace, open a new Firefox window/instance
+        # 3. If already on the "browser" workspace, go back to the previous workspace
         #    Otherwise, switch focus to the "browser" workspace
         if [ "$CURRENT_WORKSPACE" = "browser" ]; then
-            firefox --new-window &
+            niri msg action focus-workspace-previous
         else
             niri msg action focus-workspace browser
         fi
