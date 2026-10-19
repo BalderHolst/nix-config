@@ -10,9 +10,17 @@
             "libvirtd"
             "docker"
             "dialout"
+            "input"
+            "uinput"
         ];
         packages = [ ];
     };
+
+
+    # Tablet driver
+    hardware.opentabletdriver.enable = true;
+    hardware.uinput.enable = true;
+    boot.kernelModules = [ "uinput" ];
 
     # Enable comma
     programs.nix-index-database.comma.enable = true;

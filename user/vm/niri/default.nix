@@ -20,6 +20,8 @@ in
         slurp         # Select screenshot area
         swappy        # Annotate Screenshot
         imagemagick   # Trim screenshot
+        wl-mirror jq  # Screen mirror
+        (pkgs.writeShellScriptBin "mirror" "wl-mirror $(niri msg --json focused-output | jq -r .name)")
     ];
 
     config.home.file =
@@ -198,6 +200,8 @@ binds {
     Mod+C { maximize-column; }
     Mod+Shift+Return { toggle-window-floating; }
     Mod+Shift+S { spawn-sh "grim -g \"$(slurp)\" - | magick - -shave 3x3 PNG:- | swappy -f -"; }
+
+    Mod+Shift+Control+M repeat=false { spawn-sh "mirror"; }
 
     Mod+H { focus-column-left-or-last; }
     Mod+L { focus-column-right-or-first {}; }

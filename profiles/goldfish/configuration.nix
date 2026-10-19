@@ -14,6 +14,8 @@
             ../../system/general.nix
             ../../system/distrobox.nix
             ../../system/gnome.nix
+            ../../system/eduroam/dns.nix
+            ../../system/eduroam/network.nix
         ];
 
     distrobox.enable = true;

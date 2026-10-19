@@ -19,7 +19,7 @@
         xournalpp                     # write on pdfs!
         obsidian                      # note taking
         gimp                          # image manipulation
-        figma-linux                   # design tool
+        # figma-linux                 # design tool
         # krita                       # digital painting
         drawio                        # create diagrams
         # olive-editor                # video editor
