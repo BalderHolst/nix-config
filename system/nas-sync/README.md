@@ -12,7 +12,7 @@
 
 Alternatively, run `nas-sync --resync-all` to find uninitialized pairs and
 pairs with missing or invalid rclone listings. It previews each selected pair
-and asks for confirmation individually. If its state cannot be checked, inspect
+and asks for `RESYNC` once before syncing them all. If its state cannot be checked, inspect
 the error rather than assuming a resync is needed.
 
 **Resync can overwrite files and restore deleted files.** Once initialized,

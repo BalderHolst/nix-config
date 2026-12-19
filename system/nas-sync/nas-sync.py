@@ -188,6 +188,20 @@ def needs_resync(settings, location, state_dir, initialized):
     return None, f"Unable to inspect bisync state for {location['local']}: {result.stderr.strip()}"
 
 
+def check_pair(settings, local, remote):
+    if not Path(local).is_dir():
+        return f"Local folder {local} is missing; restore or create it after checking the NAS."
+    counts = []
+    for path in (local, remote):
+        count, error = has_files(settings, path)
+        if count is None:
+            return error
+        counts.append(count)
+    if not any(counts):
+        return f"Both {local} and {remote} contain no files; skipping this pair. Add files to one side before previewing or resyncing."
+    return None
+
+
 def run(settings, mode, selection=None):
     locations = settings["locations"]
     if selection is not None:
@@ -247,9 +261,40 @@ def run(settings, mode, selection=None):
                     print(f"Pair {number}: {location['local']} <-> {location['remote']}: {reason}", flush=True)
                     needed.append(location)
             locations = needed
+            if errors:
+                for error in errors:
+                    print(error, file=sys.stderr, flush=True)
+                print("Unable to check every pair; no pairs were resynced.", file=sys.stderr)
+                return 1
             if not locations and not errors:
                 print("No pairs require resync.")
                 return 0
+            print("WARNING: resync can overwrite files and restore deleted files. "
+                  "Back up both sides and review all previews.", flush=True)
+            for location in locations:
+                if stopping:
+                    print("Bulk resync interrupted; no pairs were resynced.", file=sys.stderr)
+                    return 1
+                local, remote = location["local"], location["remote"]
+                error = check_pair(settings, local, remote)
+                if error:
+                    errors.append(error)
+                    continue
+                print(f"Previewing {local} <-> {remote}", flush=True)
+                try:
+                    preview = subprocess.run(command(settings, location, state_dir, "preview"), check=False)
+                    if preview.returncode:
+                        errors.append(f"{local}: preview failed with exit code {preview.returncode}.")
+                except OSError as error:
+                    errors.append(f"{local}: could not start preview: {error}")
+            if errors or stopping:
+                for error in errors:
+                    print(error, file=sys.stderr, flush=True)
+                print("Bulk preview incomplete; no pairs were resynced.", file=sys.stderr)
+                return 1
+            if input("Type RESYNC to confirm all listed pairs: ") != "RESYNC":
+                print("Bulk resync cancelled; no pairs were resynced.")
+                return 1
 
         if mode == "resync":
             print("WARNING: resync can overwrite files and restore deleted files. "
@@ -277,38 +322,16 @@ def run(settings, mode, selection=None):
                 errors.append(f"{local} needs initialization after the empty-directory setting changed. "
                               "Back up both sides, then use nas-sync --list, --preview and --resync for this pair.")
                 continue
-            if not Path(local).is_dir():
+            if mode in ("preview", "resync", "resync-all"):
+                error = check_pair(settings, local, remote)
+                if error:
+                    errors.append(error)
+                    continue
+            elif not Path(local).is_dir():
                 errors.append(f"Local folder {local} is missing; restore or create it after checking the NAS.")
                 continue
-            if mode in ("preview", "resync", "resync-all"):
-                counts = []
-                for path in (local, remote):
-                    count, error = has_files(settings, path)
-                    if count is None:
-                        errors.append(error)
-                        break
-                    counts.append(count)
-                else:
-                    if not any(counts):
-                        errors.append(f"Both {local} and {remote} contain no files; skipping this pair. "
-                                      "Add files to one side before previewing or resyncing.")
-                        continue
-                if len(counts) != 2:
-                    continue
             print(f"Syncing {local} <-> {remote}", flush=True)
             try:
-                if mode == "resync-all":
-                    print("WARNING: resync can overwrite files and restore deleted files. "
-                          "Back up both sides and review this preview.", flush=True)
-                    preview = subprocess.run(command(settings, location, state_dir, "preview"), check=False)
-                    if preview.returncode:
-                        errors.append(f"{local}: preview failed with exit code {preview.returncode}; not resyncing.")
-                        continue
-                    if stopping:
-                        break
-                    if input("Type RESYNC to confirm this pair, or press Enter to skip: ") != "RESYNC":
-                        errors.append(f"{local}: resync skipped.")
-                        continue
                 if mode in ("resync", "resync-all") and pair in initialized:
                     initialized.remove(pair)
                     save_initialized(manifest, initialized)
@@ -358,7 +381,7 @@ def main():
     actions.add_argument("--list", action="store_true", help="list numbered sync pairs")
     actions.add_argument("--preview", type=int, metavar="NUMBER", help="dry-run a resync of one pair")
     actions.add_argument("--resync", type=int, metavar="NUMBER", help="interactively initialize or recover one pair")
-    actions.add_argument("--resync-all", action="store_true", help="preview and confirm each pair needing initialization or recovery")
+    actions.add_argument("--resync-all", action="store_true", help="preview all pairs needing resync and confirm once")
     args = parser.parse_args()
     with open(args.config, encoding="utf-8") as file:
         settings = json.load(file)

@@ -1,6 +1,7 @@
 """Offline unit tests for the NAS sync runner; no real NAS is accessed."""
 
 import importlib.util
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -292,6 +293,48 @@ class NasSyncTests(unittest.TestCase):
             process.assert_called_once()
             self.assertIn("--dry-run", process.call_args.args[0])
             self.assertEqual(json.loads(self.manifest.read_text()), [[str(self.local), "NAS:folder"]])
+
+    def test_resync_all_displays_and_previews_all_before_one_confirmation(self):
+        other = self.home / "other"
+        other.mkdir()
+        self.settings["locations"].append({"local": str(other), "remote": "NAS:other"})
+        calls = []
+        output = io.StringIO()
+
+        def execute(args, **kwargs):
+            calls.append(("preview" if "--dry-run" in args else "resync", args[2]))
+            return subprocess.CompletedProcess(args, 0)
+
+        def confirm(_prompt):
+            self.assertIn(str(self.local), output.getvalue())
+            self.assertIn(str(other), output.getvalue())
+            self.assertEqual(calls, [("preview", str(self.local)), ("preview", str(other))])
+            return "RESYNC"
+
+        with mock.patch.object(nas_sync, "needs_resync", return_value=(True, "not initialized")), \
+             mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
+             mock.patch.object(nas_sync.sys, "stdout", output), \
+             mock.patch("builtins.input", side_effect=confirm) as prompt, \
+             mock.patch.object(nas_sync.subprocess, "run", side_effect=execute):
+            self.assertEqual(nas_sync.run(self.settings, "resync-all"), 0)
+        prompt.assert_called_once()
+        self.assertEqual(calls, [("preview", str(self.local)), ("preview", str(other)),
+                                 ("resync", str(self.local)), ("resync", str(other))])
+
+    def test_resync_all_preview_failure_prevents_all_changes(self):
+        other = self.home / "other"
+        other.mkdir()
+        self.settings["locations"].append({"local": str(other), "remote": "NAS:other"})
+        results = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1)]
+        with mock.patch.object(nas_sync, "needs_resync", return_value=(True, "not initialized")), \
+             mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
+             mock.patch("builtins.input") as prompt, \
+             mock.patch.object(nas_sync.subprocess, "run", side_effect=results) as process:
+            self.assertEqual(nas_sync.run(self.settings, "resync-all"), 1)
+        prompt.assert_not_called()
+        self.assertEqual(process.call_count, 2)
+        self.assertTrue(all("--dry-run" in call.args[0] for call in process.call_args_list))
+        self.assertEqual(json.loads(self.manifest.read_text()), [[str(self.local), "NAS:folder"]])
 
     def test_resync_all_unknown_state_and_noninteractive_are_safe(self):
         with mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=False), \
