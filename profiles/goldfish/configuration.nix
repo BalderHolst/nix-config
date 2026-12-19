@@ -37,12 +37,13 @@
         enable = true;
         networkSSID = "TP-Link_96CC";
         locations = let home = "/home/${user.username}"; in [
-            # { local = "${home}/3d-print";               remote = "NAS:3d-print"; }
+            { local = "${home}/3d-print";               remote = "NAS:3d-print"; }
             # { local = "${home}/Pictures";               remote = "NAS:general/pictures"; }
-            # { local = "${home}/Documents/opskrifter";   remote = "NAS:general/opskrifter"; }
-            # { local = "${home}/Documents/papirer";      remote = "NAS:private/papirer"; }
-            # { local = "${home}/Documents/job";          remote = "NAS:private/job"; }
-            # { local = "${home}/Documents/uni/lectures"; remote = "NAS:uni"; }
+            { local = "${home}/Documents/opskrifter";   remote = "NAS:general/opskrifter"; }
+            { local = "${home}/Documents/papirer";      remote = "NAS:private/papirer"; }
+            { local = "${home}/Documents/job";          remote = "NAS:private/job"; }
+            { local = "${home}/Documents/uni/bachelor"; remote = "NAS:uni/bachelor"; }
+            { local = "${home}/Documents/uni/master";   remote = "NAS:uni/master"; }
         ];
     };
 
