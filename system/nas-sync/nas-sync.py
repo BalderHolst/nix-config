@@ -111,7 +111,7 @@ def check_remotes(settings, locations):
 
 
 def has_files(settings, path):
-    """Check the whole tree for files before a manual resync or preview."""
+    """Return the recursive file count, or None when the path can't be checked."""
     try:
         result = subprocess.run(
             [settings["rclone"], "size", path, "--json", "--links",
@@ -119,15 +119,13 @@ def has_files(settings, path):
             capture_output=True, text=True, timeout=300, check=False,
         )
         if result.returncode:
-            return False, f"Cannot inspect {path}: {result.stderr.strip()}"
+            return None, f"Cannot inspect {path}: {result.stderr.strip()}"
         count = json.loads(result.stdout)["count"]
         if not isinstance(count, int) or count < 0:
             raise ValueError("invalid file count")
-        if count == 0:
-            return False, f"{path} contains no files; skipping this pair. Check the directory and NAS connection."
-        return True, ""
+        return count, ""
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError) as error:
-        return False, f"Cannot inspect {path}: {error}"
+        return None, f"Cannot inspect {path}: {error}"
 
 
 def save_initialized(path, pairs):
@@ -240,14 +238,19 @@ def run(settings, mode, selection=None):
                 errors.append(f"Local folder {local} is missing; restore or create it after checking the NAS.")
                 continue
             if mode in ("preview", "resync"):
+                counts = []
                 for path in (local, remote):
-                    ok, error = has_files(settings, path)
-                    if not ok:
+                    count, error = has_files(settings, path)
+                    if count is None:
                         errors.append(error)
                         break
+                    counts.append(count)
                 else:
-                    ok = True
-                if not ok:
+                    if not any(counts):
+                        errors.append(f"Both {local} and {remote} contain no files; skipping this pair. "
+                                      "Add files to one side before previewing or resyncing.")
+                        continue
+                if len(counts) != 2:
                     continue
             print(f"Syncing {local} <-> {remote}", flush=True)
             try:

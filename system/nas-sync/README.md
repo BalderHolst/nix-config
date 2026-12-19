@@ -2,8 +2,9 @@
 
 1. Configure an rclone remote named `NAS` with `rclone config`. On goldfish,
    connect to the `TP-Link_96CC` Wi-Fi network before syncing.
-2. Run `nas-sync --list` and verify each local and remote directory exists and
-   contains files. Empty directories are not synchronized.
+2. Run `nas-sync --list` and verify each local and remote directory exists.
+   During preview/resync, one side may contain no files, but both sides cannot
+   be empty. Empty directories are not synchronized.
 3. Back up both sides. For each numbered pair, inspect
    `nas-sync --preview NUMBER`, then run `nas-sync --resync NUMBER` and enter
    `RESYNC` if the preview is acceptable. Previously initialized pairs also need

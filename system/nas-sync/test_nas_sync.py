@@ -41,7 +41,7 @@ class NasSyncTests(unittest.TestCase):
         self.remote_patch = mock.patch.object(nas_sync, "check_remotes", return_value=True)
         self.remote_patch.start()
         self.addCleanup(self.remote_patch.stop)
-        self.file_check_patch = mock.patch.object(nas_sync, "has_files", return_value=(True, ""))
+        self.file_check_patch = mock.patch.object(nas_sync, "has_files", return_value=(1, ""))
         self.file_check_patch.start()
         self.addCleanup(self.file_check_patch.stop)
         nas_sync.stopping = False
@@ -197,16 +197,32 @@ class NasSyncTests(unittest.TestCase):
         self.assertEqual([call.args[1] for call in self.notify.call_args_list],
                          ["NAS sync started", "NAS sync problem", "NAS sync finished"])
 
-    def test_empty_root_blocks_preview_and_resync(self):
+    def test_one_empty_side_is_allowed_for_preview_and_resync(self):
+        self.file_check_patch.stop()
+        for mode in ("preview", "resync"):
+            for counts in ((0, 1), (1, 0)):
+                responses = [
+                    subprocess.CompletedProcess([], 0, stdout=json.dumps({"count": count, "bytes": 1}), stderr="")
+                    for count in counts
+                ] + [subprocess.CompletedProcess([], 0)]
+                with self.subTest(mode=mode, counts=counts), \
+                     mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
+                     mock.patch("builtins.input", return_value="RESYNC"), \
+                     mock.patch.object(nas_sync.subprocess, "run", side_effect=responses) as process:
+                    self.assertEqual(nas_sync.run(self.settings, mode, 1), 0)
+                self.assertEqual(process.call_count, 3)
+                self.assertIn("bisync", process.call_args.args[0])
+
+    def test_both_empty_sides_block_preview_and_resync(self):
         self.file_check_patch.stop()
         for mode in ("preview", "resync"):
             empty = subprocess.CompletedProcess([], 0, stdout='{"count": 0, "bytes": 0}', stderr="")
-            with self.subTest(mode=mode), mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True):
-                with mock.patch("builtins.input", return_value="RESYNC"):
-                    with mock.patch.object(nas_sync.subprocess, "run", return_value=empty) as process:
-                        self.assertEqual(nas_sync.run(self.settings, mode, 1), 1)
-            process.assert_called_once()
-            self.assertIn("size", process.call_args.args[0])
+            with self.subTest(mode=mode), \
+                 mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
+                 mock.patch("builtins.input", return_value="RESYNC"), \
+                 mock.patch.object(nas_sync.subprocess, "run", side_effect=[empty, empty]) as process:
+                self.assertEqual(nas_sync.run(self.settings, mode, 1), 1)
+            self.assertEqual(process.call_count, 2)
 
     def test_successful_resync_authorizes_pair(self):
         self.manifest.unlink()
@@ -215,17 +231,14 @@ class NasSyncTests(unittest.TestCase):
                 self.assertEqual(nas_sync.run(self.settings, "resync", 1), 0)
         self.assertEqual(json.loads(self.manifest.read_text()), [[str(self.local), "NAS:folder"]])
 
-    def test_empty_or_unreadable_remote_blocks_preview(self):
+    def test_unreadable_remote_blocks_preview(self):
         self.file_check_patch.stop()
         local = subprocess.CompletedProcess([], 0, stdout='{"count": 1, "bytes": 1}', stderr="")
-        for remote in (
-            subprocess.CompletedProcess([], 0, stdout='{"count": 0, "bytes": 0}', stderr=""),
-            subprocess.CompletedProcess([], 1, stdout="", stderr="connection failed"),
-        ):
-            with self.subTest(remote=remote), mock.patch.object(nas_sync.subprocess, "run", side_effect=[local, remote]) as process:
-                self.assertEqual(nas_sync.run(self.settings, "preview", 1), 1)
-            self.assertEqual(process.call_count, 2)
-            self.assertTrue(all("size" in call.args[0] for call in process.call_args_list))
+        remote = subprocess.CompletedProcess([], 1, stdout="", stderr="connection failed")
+        with mock.patch.object(nas_sync.subprocess, "run", side_effect=[local, remote]) as process:
+            self.assertEqual(nas_sync.run(self.settings, "preview", 1), 1)
+        self.assertEqual(process.call_count, 2)
+        self.assertTrue(all("size" in call.args[0] for call in process.call_args_list))
 
     def test_failed_resync_revokes_old_authorization(self):
         with mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), mock.patch("builtins.input", return_value="RESYNC"):
