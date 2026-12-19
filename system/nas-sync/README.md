@@ -10,9 +10,14 @@
    `RESYNC` if the preview is acceptable. Previously initialized pairs also need
    this step if the empty-directory setting changed.
 
+Alternatively, run `nas-sync --resync-all` to find uninitialized pairs and
+pairs with missing or invalid rclone listings. It previews each selected pair
+and asks for confirmation individually. If its state cannot be checked, inspect
+the error rather than assuming a resync is needed.
+
 **Resync can overwrite files and restore deleted files.** Once initialized,
 normal synchronization also propagates deletions.
 
 The service runs automatically. To request a sync now, run `nas-sync-now`.
 If a sync fails, inspect `journalctl -u nas-sync -n 100`; if a resync is
-required, back up and preview the affected pair before resyncing it again.# NAS synchronization on dolphin and goldfish
+required, back up and preview the affected pair before resyncing it again.

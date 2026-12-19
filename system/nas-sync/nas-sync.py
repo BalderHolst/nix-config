@@ -164,6 +164,30 @@ def run_bisync(args, on_change):
         return process.wait()
 
 
+def needs_resync(settings, location, state_dir, initialized):
+    """Identify missing baselines without treating connection failures as resyncs."""
+    if [location["local"], location["remote"]] not in initialized:
+        return True, "not initialized"
+    try:
+        result = subprocess.run(
+            command(settings, location, state_dir, "sync")
+            + ["--check-sync=only", "--ask-password=false", "--color", "NEVER"],
+            capture_output=True, text=True, timeout=300, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, f"Unable to inspect bisync state: {error}"
+    if result.returncode == 0:
+        return False, ""
+    text = result.stderr.lower()
+    if (
+        ("cannot read prior listing" in text and "no such file or directory" in text)
+        or "cannot find prior path1 or path2 listings" in text
+        or "must run --resync" in text
+    ):
+        return True, "rclone reports missing or invalid bisync state"
+    return None, f"Unable to inspect bisync state for {location['local']}: {result.stderr.strip()}"
+
+
 def run(settings, mode, selection=None):
     locations = settings["locations"]
     if selection is not None:
@@ -207,6 +231,26 @@ def run(settings, mode, selection=None):
         else:
             initialized = []
 
+        errors = []
+        if mode == "resync-all":
+            if not sys.stdin.isatty():
+                print("Bulk resync requires an interactive terminal.", file=sys.stderr)
+                return 1
+            needed = []
+            for number, location in enumerate(locations, 1):
+                if stopping:
+                    return 1
+                required, reason = needs_resync(settings, location, state_dir, initialized)
+                if required is None:
+                    errors.append(reason)
+                elif required:
+                    print(f"Pair {number}: {location['local']} <-> {location['remote']}: {reason}", flush=True)
+                    needed.append(location)
+            locations = needed
+            if not locations and not errors:
+                print("No pairs require resync.")
+                return 0
+
         if mode == "resync":
             print("WARNING: resync can overwrite files and restore deleted files. "
                   "Back up both sides and inspect --preview first.", flush=True)
@@ -222,7 +266,6 @@ def run(settings, mode, selection=None):
                 changed = True
                 notify(settings, "NAS sync started", "Changes detected; synchronizing folders.")
 
-        errors = []
         for location in locations:
             if stopping:
                 errors.append("Sync was interrupted; it will retry on the next timer run.")
@@ -237,7 +280,7 @@ def run(settings, mode, selection=None):
             if not Path(local).is_dir():
                 errors.append(f"Local folder {local} is missing; restore or create it after checking the NAS.")
                 continue
-            if mode in ("preview", "resync"):
+            if mode in ("preview", "resync", "resync-all"):
                 counts = []
                 for path in (local, remote):
                     count, error = has_files(settings, path)
@@ -254,17 +297,29 @@ def run(settings, mode, selection=None):
                     continue
             print(f"Syncing {local} <-> {remote}", flush=True)
             try:
-                if mode == "resync" and pair in initialized:
+                if mode == "resync-all":
+                    print("WARNING: resync can overwrite files and restore deleted files. "
+                          "Back up both sides and review this preview.", flush=True)
+                    preview = subprocess.run(command(settings, location, state_dir, "preview"), check=False)
+                    if preview.returncode:
+                        errors.append(f"{local}: preview failed with exit code {preview.returncode}; not resyncing.")
+                        continue
+                    if stopping:
+                        break
+                    if input("Type RESYNC to confirm this pair, or press Enter to skip: ") != "RESYNC":
+                        errors.append(f"{local}: resync skipped.")
+                        continue
+                if mode in ("resync", "resync-all") and pair in initialized:
                     initialized.remove(pair)
                     save_initialized(manifest, initialized)
-                args = command(settings, location, state_dir, mode)
+                args = command(settings, location, state_dir, "resync" if mode == "resync-all" else mode)
                 if mode == "sync":
                     returncode = run_bisync(args, on_change)
                 else:
                     returncode = subprocess.run(args, check=False).returncode
                 if returncode:
                     errors.append(f"{local}: rclone exited {returncode}.")
-                elif mode == "resync" and not stopping:
+                elif mode in ("resync", "resync-all") and not stopping:
                     if pair not in initialized:
                         initialized.append(pair)
                     save_initialized(manifest, initialized)
@@ -293,7 +348,7 @@ def run(settings, mode, selection=None):
 def main():
     parser = argparse.ArgumentParser(
         description="Periodically sync configured NAS pairs, without automatic resync.",
-        epilog="Configure the NAS: remote and ensure both folders exist and contain files. "
+        epilog="Configure the NAS: remote and ensure both folders exist and at least one contains files. "
                "Back up both sides. Use --list, --preview NUMBER, then --resync NUMBER to "
                "initialize or recover one pair. Resync may overwrite files and resurrect deletions. "
                "Check 'journalctl -u nas-sync -n 100' for service errors.",
@@ -303,6 +358,7 @@ def main():
     actions.add_argument("--list", action="store_true", help="list numbered sync pairs")
     actions.add_argument("--preview", type=int, metavar="NUMBER", help="dry-run a resync of one pair")
     actions.add_argument("--resync", type=int, metavar="NUMBER", help="interactively initialize or recover one pair")
+    actions.add_argument("--resync-all", action="store_true", help="preview and confirm each pair needing initialization or recovery")
     args = parser.parse_args()
     with open(args.config, encoding="utf-8") as file:
         settings = json.load(file)
@@ -316,10 +372,12 @@ def main():
             return run(settings, "preview", args.preview)
         if args.resync is not None:
             return run(settings, "resync", args.resync)
+        if args.resync_all:
+            return run(settings, "resync-all")
         return run(settings, "sync")
     except OSError as error:
         message = f"Cannot run NAS sync: {error}. Check permissions and free space in ~/.local/state/nas-sync."
-        if args.preview is None and args.resync is None:
+        if args.preview is None and args.resync is None and not args.resync_all:
             notify(settings, "NAS sync problem", message, "critical")
         else:
             print(message, file=sys.stderr)
