@@ -6,6 +6,7 @@
         ./embedded
         ./pcb
         ./cad
+        ./vibecode.nix
     ];
 
     home.packages = with pkgs; [

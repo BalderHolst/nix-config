@@ -23,9 +23,13 @@ in
             minicom          # Serial terminal
             picotool         # Upload binaries to PICO
             mpremote         # Upload and execute micropython files
-            gcc-arm-embedded # Arm cross compiler
+
+            # Arm cross compiler (lowered priority to avoid gdb collisions)
+            (lib.lowPrio gcc-arm-embedded)
         ];
 
-        home.sessionVariables."PICO_SDK_PATH" = pico-sdk;
+        home.sessionVariables = {
+            PICO_SDK_PATH = "${pico-sdk}";
+        };
     };
 }

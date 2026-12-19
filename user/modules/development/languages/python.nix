@@ -127,6 +127,7 @@ in
                   bpython
                   tqdm
                   pip
+                  uv
             ] ++ (if cfg.notebooks then [ jupyter ] else [])
             ))
         ] ++ (if cfg.notebooks then [ jupyter-vscode.package ] else []);

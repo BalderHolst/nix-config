@@ -168,6 +168,11 @@ window-rule {
     clip-to-geometry true
 }
 
+window-rule {
+    match title="^Block Parameters:"
+    open-floating true
+}
+
 hotkey-overlay {
     skip-at-startup
 }

@@ -45,18 +45,20 @@ in
         };
     };
 
+    programs.vibecode.enable = true;
+
     embedded = {
         arduino.enable = false;
         avr.enable     = false;
         tiva.enable    = false;
         yosys.enable   = false;
-        pico.enable    = false;
+        pico.enable    = true;
     };
 
     latex.enable = true;
     typst.enable = true;
 
-    pcb.enable = false;
+    pcb.enable = true;
 
     gtk.iconTheme = {
         package = pkgs.papirus-icon-theme;
