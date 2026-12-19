@@ -1,6 +1,10 @@
-{ pkgs, lib, config, ... }:
+{ pkgs, lib, config, configDir, ... }:
 let
     cfg = config.lang.python;
+
+    jupyter-neovim = pkgs.writeShellScriptBin "jupyter-vscode-nvim" ''
+        exec ${pkgs.neovim}/bin/nvim -u ${pkgs.writeText "jupyter-init.vim" ""} "$@"
+    '';
 
     jupyter-vscode = rec {
         name = "Jupyter-VSCode";
@@ -8,40 +12,6 @@ let
         aliases = [ "jcode" "jupyter-code" ];
 
         configDir = ".config/${name}";
-        settings = {
-            "editor.fontFamily" = "Fira Code";
-            "editor.fontLigatures" = true;
-            "editor.fontSize" = 14;
-            "editor.formatOnSave" = true;
-            "editor.renderWhitespace" = "all";
-            "editor.tabSize" = 4;
-            "editor.wordWrap" = "on";
-
-            "files.autoSave" = "onWindowChange";
-            "files.autoSaveDelay" = 1000;
-            "files.insertFinalNewline" = true;
-            "files.trimTrailingWhitespace" = true;
-
-            "keyboard.dispatch" = "keyCode";
-
-            "workbench.colorTheme" = "Lushay";
-            "workbench.iconTheme" = "vscode-icons";
-            "workbench.startupEditor" = "newUntitledFile";
-
-            "terminal.integrated.shell.linux" = "pkgs.bash/bin/bash";
-            "terminal.integrated.hideOnStartup" = "whenEmpty";
-            "security.workspace.trust.StartupPrompt" = "never";
-
-            # Setup Neovim for vscode-neovim extension
-            "vscode-neovim.neovimExecutablePaths.linux" = pkgs.neovim + "/bin/nvim";
-            "vscode-neovim.neovimInitVimPaths.linux" = pkgs.writeText "init.vim" "";
-
-            # VSCode told me to do this
-            "extensions.experimental.affinity" = {
-                "asvetliakov.vscode-neovim" = 1;
-            };
-        };
-
         keybinds = [
             {
                 "key" = "ctrl+enter";
@@ -62,6 +32,7 @@ let
         package = let
 
         codium = pkgs.writeShellScript name ''
+            export PATH="${jupyter-neovim}/bin:$PATH"
             ${(pkgs.vscode-with-extensions.override {
                 vscode = pkgs.vscodium;
                 vscodeExtensions = with pkgs.vscode-extensions; [
@@ -132,7 +103,8 @@ in
             ))
         ] ++ (if cfg.notebooks then [ jupyter-vscode.package ] else []);
 
-        home.file."${jupyter-vscode.configDir}/User/settings.json".text = builtins.toJSON jupyter-vscode.settings;
+        home.file."${jupyter-vscode.configDir}/User/settings.json".source =
+            config.lib.file.mkOutOfStoreSymlink "${configDir}/user/modules/development/languages/python/settings.json";
 
         home.file."${jupyter-vscode.configDir}/User/keybindings.json".text = builtins.toJSON jupyter-vscode.keybinds;
     };

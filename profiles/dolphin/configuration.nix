@@ -1,12 +1,26 @@
-{ config, pkgs, ... }: {
+{ config, pkgs, user, ... }: {
     imports = [
         ./hardware-configuration.nix
         ../../system/niri.nix
         ../../system/steam.nix
         ../../system/general.nix
+        ../../system/nas-sync
     ];
 
     networking.hostName = "dolphin"; # Define your hostname.
+
+    # These are the previously configured NAS sync pairs. Initializing each
+    # pair requires a reviewed resync; see system/nas-sync/README.md.
+    nas = {
+        enable = true;
+        locations = let home = "/home/${user.username}"; in [
+            # { local = "${home}/3d-print";               remote = "NAS:3d-print"; }
+            { local = "${home}/Documents/opskrifter";  remote = "NAS:general/opskrifter"; }
+            { local = "${home}/Documents/papirer";     remote = "NAS:private/papirer"; }
+            { local = "${home}/Documents/job";         remote = "NAS:private/job"; }
+            # { local = "${home}/Documents/uni/lectures"; remote = "NAS:uni"; }
+        ];
+    };
 
     # Cloud drives
     fileSystems = (

@@ -12,6 +12,7 @@
             ../../system/niri.nix
             ../../system/steam.nix
             ../../system/general.nix
+            ../../system/nas-sync
             ../../system/distrobox.nix
             ../../system/gnome.nix
             ../../system/eduroam/dns.nix
@@ -31,34 +32,19 @@
 
     # virtual-machines.enable = false;
 
-    # Sync with NAS
-    # nas.network-ssid = "TP-Link_96CC";
-    # nas.rclone-device = "NAS";
-    # nas.interval = 60*2;
-    # nas.sync-locations = 
-    # let
-    #     home = "/home/${user.username}";
-    # in
-    # [
-    #     { local = "${home}/3d-print";               remote = "3d-print";            }
-    #     { local = "${home}/Pictures";               remote = "general/pictures";    }
-    #     { local = "${home}/Documents/opskrifter";   remote = "general/opskrifter";  }
-    #     { local = "${home}/Documents/papirer";      remote = "private/papirer";     }
-    #     { local = "${home}/Documents/job";          remote = "private/job";         }
-    #     { local = "${home}/Documents/uni/lectures"; remote = "uni";                 }
-    # ];
-    # nas.remote-backup-dir = "backups/manual";
-    # nas.backup-exclude = [
-    #     "software"
-    #     "isos"
-    #     "build"
-    #     ".cache"
-    #     ".arduino15"
-    #     ".matlab"
-    #     ".cargo"
-    #     "target"
-    #     "Steam"
-    # ];
+    # Sync only on the home Wi-Fi; each pair requires a reviewed resync first.
+    nas = {
+        enable = true;
+        networkSSID = "TP-Link_96CC";
+        locations = let home = "/home/${user.username}"; in [
+            # { local = "${home}/3d-print";               remote = "NAS:3d-print"; }
+            # { local = "${home}/Pictures";               remote = "NAS:general/pictures"; }
+            # { local = "${home}/Documents/opskrifter";   remote = "NAS:general/opskrifter"; }
+            # { local = "${home}/Documents/papirer";      remote = "NAS:private/papirer"; }
+            # { local = "${home}/Documents/job";          remote = "NAS:private/job"; }
+            # { local = "${home}/Documents/uni/lectures"; remote = "NAS:uni"; }
+        ];
+    };
 
     # Cloud drives
     fileSystems = (

@@ -1,0 +1,24 @@
+{
+    "editor.fontFamily": "Fira Code",
+    "editor.fontLigatures": true,
+    "editor.fontSize": 14,
+    "editor.formatOnSave": true,
+    "editor.renderWhitespace": "all",
+    "editor.tabSize": 4,
+    "editor.wordWrap": "on",
+    "files.autoSave": "onWindowChange",
+    "files.autoSaveDelay": 1000,
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true,
+    "keyboard.dispatch": "keyCode",
+    "workbench.colorTheme": "Lushay",
+    "workbench.iconTheme": "vscode-icons",
+    "workbench.startupEditor": "newUntitledFile",
+    "terminal.integrated.shell.linux": "pkgs.bash/bin/bash",
+    "terminal.integrated.hideOnStartup": "whenEmpty",
+    "security.workspace.trust.StartupPrompt": "never",
+    "vscode-neovim.neovimExecutablePaths.linux": "jupyter-vscode-nvim",
+    "extensions.experimental.affinity": {
+        "asvetliakov.vscode-neovim": 1
+    }
+}

@@ -1,0 +1,17 @@
+# NAS sync setup
+
+1. Configure an rclone remote named `NAS` with `rclone config`. On goldfish,
+   connect to the `TP-Link_96CC` Wi-Fi network before syncing.
+2. Run `nas-sync --list` and verify each local and remote directory exists and
+   contains files. Empty directories are not synchronized.
+3. Back up both sides. For each numbered pair, inspect
+   `nas-sync --preview NUMBER`, then run `nas-sync --resync NUMBER` and enter
+   `RESYNC` if the preview is acceptable. Previously initialized pairs also need
+   this step if the empty-directory setting changed.
+
+**Resync can overwrite files and restore deleted files.** Once initialized,
+normal synchronization also propagates deletions.
+
+The service runs automatically. To request a sync now, run `nas-sync-now`.
+If a sync fails, inspect `journalctl -u nas-sync -n 100`; if a resync is
+required, back up and preview the affected pair before resyncing it again.# NAS synchronization on dolphin and goldfish

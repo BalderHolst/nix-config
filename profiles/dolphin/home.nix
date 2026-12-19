@@ -44,6 +44,8 @@ in
         };
     };
 
+    programs.vibecode.enable = true;
+
     latex.enable = true;
     typst.enable = true;
     typst.package-check = true;

@@ -1,4 +1,4 @@
-{ pkgs, user, ... }:
+{ config, configDir, pkgs, user, ... }:
 let
     extensions = with pkgs.vscode-extensions; [
         bbenoist.nix
@@ -38,27 +38,8 @@ in
 {
     home.packages = [ my-vscodium ];
 
-    home.file."${home-dir}/.config/VSCodium/User/settings.json".text = /* json */ ''
-        {
-            "editor.fontFamily": "Fira Code",
-            "editor.fontLigatures": true,
-            "editor.fontSize": 14,
-            "editor.formatOnSave": true,
-            "editor.renderWhitespace": "all",
-            "editor.rulers": [80, 120],
-            "editor.tabSize": 4,
-            "editor.wordWrap": "on",
-            "files.autoSave": "onWindowChange",
-            "files.autoSaveDelay": 1000,
-            "files.insertFinalNewline": true,
-            "files.trimTrailingWhitespace": true,
-            "workbench.colorTheme": "Lushay",
-            "workbench.iconTheme": "vscode-icons",
-            "workbench.startupEditor": "newUntitledFile",
-            "vscode-neovim.neovimInitVimPaths.linux" : "~/.config/VSCodium/User/nvim/init.lua",
-            "keyboard.dispatch": "keyCode",
-        }
-        '';
+    home.file."${home-dir}/.config/VSCodium/User/settings.json".source =
+        config.lib.file.mkOutOfStoreSymlink "${configDir}/user/modules/vscode/settings.json";
 
     home.file."${neovim-config-file}".text = ''
     print("Hello, world!")

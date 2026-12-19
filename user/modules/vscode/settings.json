@@ -1,0 +1,19 @@
+{
+    "editor.fontFamily": "Fira Code",
+    "editor.fontLigatures": true,
+    "editor.fontSize": 14,
+    "editor.formatOnSave": true,
+    "editor.renderWhitespace": "all",
+    "editor.rulers": [80, 120],
+    "editor.tabSize": 4,
+    "editor.wordWrap": "on",
+    "files.autoSave": "onWindowChange",
+    "files.autoSaveDelay": 1000,
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true,
+    "workbench.colorTheme": "Lushay",
+    "workbench.iconTheme": "vscode-icons",
+    "workbench.startupEditor": "newUntitledFile",
+    "vscode-neovim.neovimInitVimPaths.linux": "~/.config/VSCodium/User/nvim/init.lua",
+    "keyboard.dispatch": "keyCode"
+}

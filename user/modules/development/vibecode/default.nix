@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, configDir, lib, pkgs, ... }:
 
 let
   cfg = config.programs.vibecode;
@@ -51,6 +51,9 @@ in
 
   config = lib.mkIf cfg.enable {
     home.packages = [ vibecode ];
+
+    home.file.".config/VibeCode/User/settings.json".source =
+      config.lib.file.mkOutOfStoreSymlink "${configDir}/user/modules/development/vibecode/settings.json";
 
     xdg.desktopEntries.vibecode = {
       name = "VibeCode";
