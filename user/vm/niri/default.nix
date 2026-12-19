@@ -8,8 +8,7 @@ in
     options.niri.monitor            = lib.mkOption { type = lib.types.str; };
     options.niri.size               = lib.mkOption { type = lib.types.functionTo lib.types.str; };
     options.niri.swap_escape        = lib.mkOption { type = lib.types.bool; };
-    options.niri.disable_escape_led = lib.mkOption { type = lib.types.bool; };
-    options.niri.utilsDir           = lib.mkOption { type = lib.types.str; default = false; };
+    options.niri.disable_escape_led = lib.mkOption { type = lib.types.bool; default = false; };
 
     config.home.packages = with pkgs; [
         noctalia-shell
