@@ -164,28 +164,35 @@ def run_bisync(args, on_change):
         return process.wait()
 
 
-def needs_resync(settings, location, state_dir, initialized):
-    """Identify missing baselines without treating connection failures as resyncs."""
-    if [location["local"], location["remote"]] not in initialized:
-        return True, "not initialized"
+def load_initialized(manifest):
+    """Read the local initialization index; absent means all pairs need setup."""
+    if not manifest.exists():
+        return [], None
     try:
-        result = subprocess.run(
-            command(settings, location, state_dir, "sync")
-            + ["--check-sync=only", "--ask-password=false", "--color", "NEVER"],
-            capture_output=True, text=True, timeout=300, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return None, f"Unable to inspect bisync state: {error}"
-    if result.returncode == 0:
-        return False, ""
-    text = result.stderr.lower()
-    if (
-        ("cannot read prior listing" in text and "no such file or directory" in text)
-        or "cannot find prior path1 or path2 listings" in text
-        or "must run --resync" in text
-    ):
-        return True, "rclone reports missing or invalid bisync state"
-    return None, f"Unable to inspect bisync state for {location['local']}: {result.stderr.strip()}"
+        value = json.loads(manifest.read_text(encoding="utf-8"))
+        if not isinstance(value, list) or any(
+            not isinstance(pair, list) or len(pair) != 2 or
+            not all(isinstance(path, str) for path in pair)
+            for pair in value
+        ):
+            raise ValueError("expected a list of [local, remote] pairs")
+        return value, None
+    except (OSError, ValueError) as error:
+        return [], str(error)
+
+
+def print_locations(locations, manifest, stream=sys.stdout):
+    initialized, error = load_initialized(manifest)
+    initialized = {tuple(pair) for pair in initialized}
+    for index, location in enumerate(locations, 1):
+        pair = (location["local"], location["remote"])
+        if error:
+            status = "[STATE UNKNOWN]"
+        elif pair not in initialized:
+            status = "[NEEDS RESYNC]"
+        else:
+            status = ""
+        print(f"{index}: {location['local']} <-> {location['remote']} {status}".rstrip(), file=stream)
 
 
 def check_pair(settings, local, remote):
@@ -233,17 +240,11 @@ def run(settings, mode, selection=None):
         # A separate manifest makes upgrading from --create-empty-src-dirs fail
         # closed until each pair has been deliberately resynced with new flags.
         manifest = state_dir / "initialized-no-empty-dirs.json"
-        if manifest.exists():
-            try:
-                initialized = json.loads(manifest.read_text(encoding="utf-8"))
-                if not isinstance(initialized, list):
-                    raise ValueError("expected a list")
-            except (OSError, ValueError) as error:
-                message = f"Cannot read sync initialization state: {error}. Inspect {manifest} and restore it from backup."
-                notify(settings, "NAS sync problem", message, "critical")
-                return 1
-        else:
-            initialized = []
+        initialized, state_error = load_initialized(manifest)
+        if state_error:
+            message = f"Cannot read sync initialization state: {state_error}. Inspect {manifest} and restore it from backup."
+            notify(settings, "NAS sync problem", message, "critical")
+            return 1
 
         errors = []
         if mode == "resync-all":
@@ -254,11 +255,9 @@ def run(settings, mode, selection=None):
             for number, location in enumerate(locations, 1):
                 if stopping:
                     return 1
-                required, reason = needs_resync(settings, location, state_dir, initialized)
-                if required is None:
-                    errors.append(reason)
-                elif required:
-                    print(f"Pair {number}: {location['local']} <-> {location['remote']}: {reason}", flush=True)
+                pair = [location["local"], location["remote"]]
+                if pair not in initialized:
+                    print(f"Pair {number}: {location['local']} <-> {location['remote']}: needs resync", flush=True)
                     needed.append(location)
             locations = needed
             if errors:
@@ -270,7 +269,7 @@ def run(settings, mode, selection=None):
                 print("No pairs require resync.")
                 return 0
             print("WARNING: resync can overwrite files and restore deleted files. "
-                  "Back up both sides and review all previews.", flush=True)
+                  "Back up both sides. No file-change preview will be run.", flush=True)
             for location in locations:
                 if stopping:
                     print("Bulk resync interrupted; no pairs were resynced.", file=sys.stderr)
@@ -279,20 +278,12 @@ def run(settings, mode, selection=None):
                 error = check_pair(settings, local, remote)
                 if error:
                     errors.append(error)
-                    continue
-                print(f"Previewing {local} <-> {remote}", flush=True)
-                try:
-                    preview = subprocess.run(command(settings, location, state_dir, "preview"), check=False)
-                    if preview.returncode:
-                        errors.append(f"{local}: preview failed with exit code {preview.returncode}.")
-                except OSError as error:
-                    errors.append(f"{local}: could not start preview: {error}")
             if errors or stopping:
                 for error in errors:
                     print(error, file=sys.stderr, flush=True)
-                print("Bulk preview incomplete; no pairs were resynced.", file=sys.stderr)
+                print("Bulk preflight failed; no pairs were resynced.", file=sys.stderr)
                 return 1
-            if input("Type RESYNC to confirm all listed pairs: ") != "RESYNC":
+            if input("Type RESYNC to resync all listed pairs without previews: ") != "RESYNC":
                 print("Bulk resync cancelled; no pairs were resynced.")
                 return 1
 
@@ -342,6 +333,9 @@ def run(settings, mode, selection=None):
                     returncode = subprocess.run(args, check=False).returncode
                 if returncode:
                     errors.append(f"{local}: rclone exited {returncode}.")
+                    if mode == "sync" and returncode == 7 and pair in initialized:
+                        initialized.remove(pair)
+                        save_initialized(manifest, initialized)
                 elif mode in ("resync", "resync-all") and not stopping:
                     if pair not in initialized:
                         initialized.append(pair)
@@ -386,8 +380,8 @@ def main():
     with open(args.config, encoding="utf-8") as file:
         settings = json.load(file)
     if args.list:
-        for index, location in enumerate(settings["locations"], 1):
-            print(f"{index}: {location['local']} <-> {location['remote']}")
+        state_dir = Path.home() / ".local/state/nas-sync"
+        print_locations(settings["locations"], state_dir / "initialized-no-empty-dirs.json")
         return 0
     signal.signal(signal.SIGINT, request_stop)
     try:

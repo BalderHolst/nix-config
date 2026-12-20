@@ -247,112 +247,115 @@ class NasSyncTests(unittest.TestCase):
                 self.assertEqual(nas_sync.run(self.settings, "resync", 1), 1)
         self.assertEqual(json.loads(self.manifest.read_text()), [])
 
-    def test_needs_resync_classifies_missing_and_other_errors(self):
-        location = self.settings["locations"][0]
-        initialized = [[str(self.local), "NAS:folder"]]
+    def test_list_annotations_use_local_manifest_without_remote_calls(self):
+        output = io.StringIO()
         with mock.patch.object(nas_sync.subprocess, "run") as process:
-            self.assertEqual(nas_sync.needs_resync(self.settings, location, self.home, []), (True, "not initialized"))
+            nas_sync.print_locations(self.settings["locations"], self.manifest, output)
         process.assert_not_called()
-        for returncode, output, expected in (
-            (0, "", False),
-            (7, "cannot read prior listing of Path1: no such file or directory", True),
-            (7, "cannot find prior Path1 or Path2 listings", True),
-            (7, "Bisync aborted. Must run --resync to recover", True),
-            (7, "cannot read prior listing of Path1: permission denied", None),
-            (1, "connection timed out", None),
-        ):
-            result = subprocess.CompletedProcess([], returncode, stdout="", stderr=output)
-            with self.subTest(output=output), mock.patch.object(nas_sync.subprocess, "run", return_value=result):
-                self.assertIs(nas_sync.needs_resync(self.settings, location, self.home, initialized)[0], expected)
+        self.assertIn("1: ", output.getvalue())
+        self.assertNotIn("NEEDS RESYNC", output.getvalue())
 
-    def test_resync_all_previews_and_confirms_only_needed_pairs(self):
+        self.manifest.write_text("[]")
+        output = io.StringIO()
+        nas_sync.print_locations(self.settings["locations"], self.manifest, output)
+        self.assertIn("[NEEDS RESYNC]", output.getvalue())
+
+    def test_missing_manifest_marks_all_pairs_needing_resync(self):
+        self.manifest.unlink()
+        output = io.StringIO()
+        nas_sync.print_locations(self.settings["locations"], self.manifest, output)
+        self.assertIn("[NEEDS RESYNC]", output.getvalue())
+
+    def test_invalid_manifest_is_reported_as_unknown(self):
+        self.manifest.write_text("not json")
+        output = io.StringIO()
+        nas_sync.print_locations(self.settings["locations"], self.manifest, output)
+        self.assertIn("[STATE UNKNOWN]", output.getvalue())
+
+    def test_resync_all_processes_only_pairs_marked_as_needing_resync(self):
         other = self.home / "other"
         other.mkdir()
         self.settings["locations"].append({"local": str(other), "remote": "NAS:other"})
-        decisions = [(False, ""), (True, "not initialized")]
-        with mock.patch.object(nas_sync, "needs_resync", side_effect=decisions), \
+        with mock.patch.object(nas_sync, "check_pair", return_value=None), \
              mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
              mock.patch("builtins.input", return_value="RESYNC") as confirm, \
              mock.patch.object(nas_sync.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as process:
             self.assertEqual(nas_sync.run(self.settings, "resync-all"), 0)
-        self.assertEqual(process.call_count, 2)
-        self.assertIn("--dry-run", process.call_args_list[0].args[0])
-        self.assertNotIn("--dry-run", process.call_args_list[1].args[0])
-        self.assertEqual(process.call_args_list[1].args[0][2], str(other))
+        self.assertEqual(process.call_count, 1)
+        self.assertNotIn("--dry-run", process.call_args.args[0])
+        self.assertIn("--resync", process.call_args.args[0])
+        self.assertEqual(process.call_args.args[0][2], str(other))
         confirm.assert_called_once()
         self.assertIn([str(other), "NAS:other"], json.loads(self.manifest.read_text()))
 
-    def test_resync_all_decline_and_preview_failure_do_not_resync(self):
-        for preview_code, answer in ((0, ""), (1, "RESYNC")):
-            with self.subTest(preview_code=preview_code), \
-                 mock.patch.object(nas_sync, "needs_resync", return_value=(True, "not initialized")), \
-                 mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
-                 mock.patch("builtins.input", return_value=answer), \
-                 mock.patch.object(nas_sync.subprocess, "run", return_value=subprocess.CompletedProcess([], preview_code)) as process:
-                self.assertEqual(nas_sync.run(self.settings, "resync-all"), 1)
-            process.assert_called_once()
-            self.assertIn("--dry-run", process.call_args.args[0])
-            self.assertEqual(json.loads(self.manifest.read_text()), [[str(self.local), "NAS:folder"]])
-
-    def test_resync_all_displays_and_previews_all_before_one_confirmation(self):
+    def test_resync_all_displays_pairs_then_confirms_once_without_dry_run(self):
         other = self.home / "other"
         other.mkdir()
         self.settings["locations"].append({"local": str(other), "remote": "NAS:other"})
+        self.manifest.write_text("[]")
         calls = []
         output = io.StringIO()
 
         def execute(args, **kwargs):
-            calls.append(("preview" if "--dry-run" in args else "resync", args[2]))
+            calls.append(("dry-run" if "--dry-run" in args else "resync", args[2]))
             return subprocess.CompletedProcess(args, 0)
 
         def confirm(_prompt):
             self.assertIn(str(self.local), output.getvalue())
             self.assertIn(str(other), output.getvalue())
-            self.assertEqual(calls, [("preview", str(self.local)), ("preview", str(other))])
+            self.assertEqual(calls, [])
             return "RESYNC"
 
-        with mock.patch.object(nas_sync, "needs_resync", return_value=(True, "not initialized")), \
-             mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
-             mock.patch.object(nas_sync.sys, "stdout", output), \
-             mock.patch("builtins.input", side_effect=confirm) as prompt, \
-             mock.patch.object(nas_sync.subprocess, "run", side_effect=execute):
+        with (
+            mock.patch.object(nas_sync, "check_pair", return_value=None),
+            mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True),
+            mock.patch.object(nas_sync.sys, "stdout", output),
+            mock.patch("builtins.input", side_effect=confirm) as prompt,
+            mock.patch.object(nas_sync.subprocess, "run", side_effect=execute),
+        ):
             self.assertEqual(nas_sync.run(self.settings, "resync-all"), 0)
         prompt.assert_called_once()
-        self.assertEqual(calls, [("preview", str(self.local)), ("preview", str(other)),
-                                 ("resync", str(self.local)), ("resync", str(other))])
+        self.assertEqual(calls, [("resync", str(self.local)), ("resync", str(other))])
 
-    def test_resync_all_preview_failure_prevents_all_changes(self):
+    def test_resync_all_preflight_failure_prevents_confirmation_and_changes(self):
         other = self.home / "other"
         other.mkdir()
         self.settings["locations"].append({"local": str(other), "remote": "NAS:other"})
-        results = [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1)]
-        with mock.patch.object(nas_sync, "needs_resync", return_value=(True, "not initialized")), \
+        self.manifest.write_text("[]")
+        with mock.patch.object(nas_sync, "check_pair", side_effect=[None, "remote unavailable"]), \
              mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
              mock.patch("builtins.input") as prompt, \
-             mock.patch.object(nas_sync.subprocess, "run", side_effect=results) as process:
+             mock.patch.object(nas_sync.subprocess, "run") as process:
             self.assertEqual(nas_sync.run(self.settings, "resync-all"), 1)
         prompt.assert_not_called()
-        self.assertEqual(process.call_count, 2)
-        self.assertTrue(all("--dry-run" in call.args[0] for call in process.call_args_list))
-        self.assertEqual(json.loads(self.manifest.read_text()), [[str(self.local), "NAS:folder"]])
+        process.assert_not_called()
+        self.assertEqual(json.loads(self.manifest.read_text()), [])
 
     def test_resync_all_unknown_state_and_noninteractive_are_safe(self):
         with mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=False), \
              mock.patch.object(nas_sync.subprocess, "run") as process:
             self.assertEqual(nas_sync.run(self.settings, "resync-all"), 1)
         process.assert_not_called()
-        with mock.patch.object(nas_sync, "needs_resync", return_value=(None, "cannot inspect")), \
-             mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
+        self.manifest.write_text("not json")
+        with mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
              mock.patch.object(nas_sync.subprocess, "run") as process:
             self.assertEqual(nas_sync.run(self.settings, "resync-all"), 1)
         process.assert_not_called()
 
     def test_resync_all_no_pairs_needed(self):
-        with mock.patch.object(nas_sync, "needs_resync", return_value=(False, "")), \
-             mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
+        self.manifest.write_text(json.dumps([[str(self.local), "NAS:folder"]]))
+        with mock.patch.object(nas_sync.sys.stdin, "isatty", return_value=True), \
              mock.patch.object(nas_sync.subprocess, "run") as process:
             self.assertEqual(nas_sync.run(self.settings, "resync-all"), 0)
         process.assert_not_called()
+
+    def test_critical_sync_failure_marks_pair_as_needing_resync(self):
+        with mock.patch.object(nas_sync, "run_bisync", return_value=7):
+            self.assertEqual(nas_sync.run(self.settings, "sync"), 1)
+        self.assertEqual(json.loads(self.manifest.read_text()), [])
+        output = io.StringIO()
+        nas_sync.print_locations(self.settings["locations"], self.manifest, output)
+        self.assertIn("[NEEDS RESYNC]", output.getvalue())
 
 
 if __name__ == "__main__":

@@ -11,9 +11,14 @@
    this step if the empty-directory setting changed.
 
 Alternatively, run `nas-sync --resync-all` to find uninitialized pairs and
-pairs with missing or invalid rclone listings. It previews each selected pair
-and asks for `RESYNC` once before syncing them all. If its state cannot be checked, inspect
-the error rather than assuming a resync is needed.
+pairs marked as needing resync, then type `RESYNC` once to proceed. It does not
+preview file changes; back up both sides first. If a pair cannot pass the basic
+directory checks, the command aborts without resyncing any pair.
+
+`nas-sync --list` and `--resync-all` use a local state index for fast status
+checks instead of contacting the NAS for every pair. A critical bisync failure
+marks that pair as needing resync; manually changing or deleting rclone's state
+files outside this command is not detected by the index.
 
 **Resync can overwrite files and restore deleted files.** Once initialized,
 normal synchronization also propagates deletions.
